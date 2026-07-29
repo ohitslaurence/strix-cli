@@ -63,6 +63,18 @@ describe("formatVulnListCSV", () => {
     const out = formatVulnListCSV([{ ...summary, title: "a, b" }]);
     expect(out).toContain('"a, b"');
   });
+
+  test("neutralises formula-injection titles with a leading quote", () => {
+    const out = formatVulnListCSV([
+      { ...summary, title: "=HYPERLINK(\"http://evil\",\"click\")" },
+    ]);
+    expect(out).toContain("'=HYPERLINK");
+  });
+
+  test("quotes a field containing a lone CR", () => {
+    const out = formatVulnListCSV([{ ...summary, target: "a\rb" }]);
+    expect(out).toContain('"a\rb"');
+  });
 });
 
 describe("formatVulnDetail", () => {
@@ -87,6 +99,18 @@ describe("formatBrief", () => {
     // the follow-up commands reference the real id
     expect(out).toContain('strix resolve vuln-1 --note "<PR link or commit>"');
     expect(out).toContain('strix status vuln-1 in_progress --note "fixing"');
+  });
+
+  test("widens the code fence when the body already contains a triple backtick", () => {
+    const withFence: Vulnerability = {
+      ...full,
+      code_diff: "before\n```\nnested fence\n```\nafter",
+    };
+    const lines = formatBrief(withFence).split("\n");
+    const openIdx = lines.indexOf("````diff");
+    expect(openIdx).toBeGreaterThan(-1);
+    const closeIdx = lines.indexOf("````", openIdx + 1);
+    expect(closeIdx).toBeGreaterThan(openIdx);
   });
 
   test("omits sections with no data", () => {

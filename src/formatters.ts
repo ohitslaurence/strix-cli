@@ -15,12 +15,24 @@ import type {
  * not JSON, because that is what an agent reads best.
  */
 
+/**
+ * CSV-safe rendering of a single cell. Two defences: quote any value
+ * containing a comma/quote/newline (CR or LF) per RFC 4180, and neutralise
+ * spreadsheet formula injection by prefixing a leading `=`/`+`/`-`/`@`/tab/CR
+ * with `'` (Excel/Sheets then treat the cell as literal text).
+ */
 const escapeField = (value: string | undefined | null): string => {
   if (!value) return "-";
-  if (value.includes(",") || value.includes("\n") || value.includes('"')) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const guarded = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (
+    guarded.includes(",") ||
+    guarded.includes("\n") ||
+    guarded.includes("\r") ||
+    guarded.includes('"')
+  ) {
+    return `"${guarded.replace(/"/g, '""')}"`;
   }
-  return value;
+  return guarded;
 };
 
 const strixId = (v: { display_number?: number | null; id: string }): string =>
@@ -39,11 +51,11 @@ export const formatVulnListCSV = (
   const header = "id,ref,severity,status,cvss,title,target";
   const rows = vulns.map((v) =>
     [
-      v.id,
-      strixId(v),
-      v.severity,
-      v.status,
-      cvss(v.cvss),
+      escapeField(v.id),
+      escapeField(strixId(v)),
+      escapeField(v.severity),
+      escapeField(v.status),
+      escapeField(cvss(v.cvss)),
       escapeField(v.title),
       escapeField(v.target),
     ].join(","),
@@ -56,12 +68,12 @@ export const formatScanListCSV = (scans: readonly ScanSummary[]): string => {
   const header = "id,status,type,retest,title,created";
   const rows = scans.map((s) =>
     [
-      s.id,
-      s.status,
-      s.scan_type,
-      s.is_retest ? "yes" : "no",
+      escapeField(s.id),
+      escapeField(s.status),
+      escapeField(s.scan_type),
+      escapeField(s.is_retest ? "yes" : "no"),
       escapeField(s.title),
-      s.created_at,
+      escapeField(s.created_at),
     ].join(","),
   );
   return [header, ...rows].join("\n");
@@ -157,6 +169,10 @@ const mdSection = (out: string[], title: string, body?: string | null) => {
   out.push("", `## ${title}`, "", body.trim());
 };
 
+/** Longest run of consecutive backticks anywhere in `text`, or 0 if none. */
+const longestBacktickRun = (text: string): number =>
+  Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+
 const mdCode = (
   out: string[],
   title: string,
@@ -164,7 +180,11 @@ const mdCode = (
   lang = "",
 ) => {
   if (!body) return;
-  out.push("", `## ${title}`, "", "```" + lang, body.trimEnd(), "```");
+  const trimmed = body.trimEnd();
+  // Fence must be longer than any backtick run already in the body, or the
+  // body's own backticks would prematurely close the block.
+  const fence = "`".repeat(Math.max(3, longestBacktickRun(trimmed) + 1));
+  out.push("", `## ${title}`, "", fence + lang, trimmed, fence);
 };
 
 export const formatUpdatedVuln = (v: Vulnerability): string =>
