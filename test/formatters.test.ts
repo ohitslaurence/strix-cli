@@ -75,6 +75,13 @@ describe("formatVulnListCSV", () => {
     const out = formatVulnListCSV([{ ...summary, target: "a\rb" }]);
     expect(out).toContain('"a\rb"');
   });
+
+  test("a missing cvss renders as a plain -, not a formula-guarded '-", () => {
+    const out = formatVulnListCSV([{ ...summary, cvss: null }]);
+    const row = out.split("\n")[1] ?? "";
+    const cells = row.split(",");
+    expect(cells[4]).toBe("-");
+  });
 });
 
 describe("formatVulnDetail", () => {

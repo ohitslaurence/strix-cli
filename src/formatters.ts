@@ -19,11 +19,13 @@ import type {
  * CSV-safe rendering of a single cell. Two defences: quote any value
  * containing a comma/quote/newline (CR or LF) per RFC 4180, and neutralise
  * spreadsheet formula injection by prefixing a leading `=`/`+`/`-`/`@`/tab/CR
- * with `'` (Excel/Sheets then treat the cell as literal text).
+ * with `'` (Excel/Sheets then treat the cell as literal text). Single-character
+ * values are exempt — a lone `-` placeholder can't be a formula.
  */
 const escapeField = (value: string | undefined | null): string => {
   if (!value) return "-";
-  const guarded = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const guarded =
+    value.length > 1 && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   if (
     guarded.includes(",") ||
     guarded.includes("\n") ||
