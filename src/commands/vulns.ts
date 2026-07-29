@@ -209,4 +209,4 @@ export const vulnCommands = [
   severity,
   retest,
   resolve,
-];
+] as const;

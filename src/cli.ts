@@ -10,12 +10,6 @@ import { authCommands } from "./commands/auth";
 import { scanCommands } from "./commands/scans";
 import { vulnCommands } from "./commands/vulns";
 
-const [firstCommand, ...restCommands] = [
-  ...authCommands,
-  ...vulnCommands,
-  ...scanCommands,
-];
-
 const root = Command.make("strix", {}, () =>
   Console.log(
     "strix — a fast CLI for Strix pentest findings.\nRun `strix --help` to see all commands, or `strix <command> --help` for one.",
@@ -24,7 +18,11 @@ const root = Command.make("strix", {}, () =>
   Command.withDescription(
     "A fast CLI for Strix pentest findings, for humans and AI fixing agents.",
   ),
-  Command.withSubcommands([firstCommand!, ...restCommands]),
+  Command.withSubcommands([
+    ...authCommands,
+    ...vulnCommands,
+    ...scanCommands,
+  ]),
 );
 
 const cli = Command.run(root, {
@@ -50,17 +48,22 @@ const fail = (message: string): Effect.Effect<void> =>
 
 const renderFailure = (error: StrixCliError) => fail(error.displayMessage);
 
+// `satisfies` ties this record to every tag in `StrixCliError` — adding a
+// new error variant without a handler here breaks the build instead of
+// silently falling through uncaught.
+const failureHandlers = {
+  StrixAuthError: renderFailure,
+  StrixNotFoundError: renderFailure,
+  RateLimitError: renderFailure,
+  NetworkError: renderFailure,
+  ValidationError: renderFailure,
+  StrixApiError: renderFailure,
+} satisfies Record<StrixCliError["_tag"], typeof renderFailure>;
+
 const program = cli(process.argv).pipe(
   Effect.provide(MainLayer),
   // Render our typed failures cleanly; each carries a `displayMessage`.
-  Effect.catchTags({
-    StrixAuthError: renderFailure,
-    StrixNotFoundError: renderFailure,
-    RateLimitError: renderFailure,
-    NetworkError: renderFailure,
-    ValidationError: renderFailure,
-    StrixApiError: renderFailure,
-  }),
+  Effect.catchTags(failureHandlers),
   // A missing/invalid token surfaces as a ConfigError.
   Effect.catchIf(ConfigError.isConfigError, () =>
     fail(

@@ -96,4 +96,4 @@ const auth = Command.make("auth", {}, () =>
   Command.withSubcommands([login, status, logout]),
 );
 
-export const authCommands = [auth];
+export const authCommands = [auth] as const;

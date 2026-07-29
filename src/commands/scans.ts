@@ -48,4 +48,4 @@ const scans = Command.make(
   ),
 );
 
-export const scanCommands = [scans];
+export const scanCommands = [scans] as const;
