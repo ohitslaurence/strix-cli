@@ -39,9 +39,13 @@ const MainLayer = Layer.mergeAll(
 );
 
 /** Print a message to stderr and exit non-zero. Terminal boundary handling. */
-const fail = (message: string): Effect.Effect<never> =>
+const fail = (message: string): Effect.Effect<void> =>
   Console.error(message).pipe(
-    Effect.zipRight(Effect.sync(() => process.exit(1))),
+    Effect.zipRight(
+      Effect.sync(() => {
+        process.exitCode = 1;
+      }),
+    ),
   );
 
 const renderFailure = (error: StrixCliError) => fail(error.displayMessage);

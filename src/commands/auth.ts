@@ -58,7 +58,9 @@ const status = Command.make("status", { json: jsonOption }, ({ json }) =>
       yield* render(json, { authenticated: false }, () =>
         "Not authenticated. Run `strix auth login`.",
       );
-      return yield* Effect.sync(() => process.exit(1));
+      return yield* Effect.sync(() => {
+        process.exitCode = 1;
+      });
     }
     const strix = yield* Strix;
     const org = yield* strix.whoami();

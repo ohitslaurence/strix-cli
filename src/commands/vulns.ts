@@ -189,7 +189,9 @@ const resolve = Command.make(
       const data = yield* strix.resolve(id, note);
       yield* render(json, data, () => fmt.formatResolved(data));
       if (!data.retest_queued) {
-        return yield* Effect.sync(() => process.exit(1));
+        return yield* Effect.sync(() => {
+          process.exitCode = 1;
+        });
       }
     }),
 ).pipe(
