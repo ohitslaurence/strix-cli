@@ -1,4 +1,4 @@
-import { Command, Prompt } from "@effect/cli";
+import { Command, Options, Prompt } from "@effect/cli";
 import { Console, Effect, Redacted } from "effect";
 import {
   clearApiToken,
@@ -8,27 +8,28 @@ import {
 } from "../auth";
 import { Strix, verifyApiToken } from "../client";
 import { ValidationError } from "../errors";
-import { jsonOption, orUndef, render, textOpt } from "./common";
+import { jsonOption, orUndef, render } from "./common";
 
 const login = Command.make(
   "login",
   {
     json: jsonOption,
-    token: textOpt(
-      "token",
-      "API token, to skip the interactive prompt (for CI / agents).",
+    token: Options.redacted("token").pipe(
+      Options.withDescription(
+        "API token, to skip the interactive prompt. Prefer STRIX_API_TOKEN in CI — flags leak into shell history and process listings.",
+      ),
+      Options.optional,
     ),
   },
   ({ json, token }) =>
     Effect.gen(function* () {
       const provided = orUndef(token);
-      const entered =
+      const entered = Redacted.value(
         provided ??
-        Redacted.value(
-          yield* Prompt.run(
+          (yield* Prompt.run(
             Prompt.password({ message: "Strix API token (input hidden):" }),
-          ),
-        );
+          )),
+      );
       const apiToken = entered.trim();
       if (apiToken.length === 0) {
         return yield* Effect.fail(
