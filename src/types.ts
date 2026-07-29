@@ -155,15 +155,6 @@ export interface ScanFilter {
   limit?: number;
 }
 
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  total_items: number;
-  total_pages: number;
-  has_next: boolean;
-  has_prev: boolean;
-}
-
 /** The authenticated organization, used to verify a token (`auth` commands). */
 export interface Org {
   id: string;
