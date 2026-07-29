@@ -41,13 +41,15 @@ export const parseEnvFile = (text: string): Map<string, string> => {
 };
 
 /** Read `~/.config/strix/env` if present; absent or unreadable → empty. */
-const loadEnvFile = Effect.sync((): Map<string, string> => {
+export const readEnvFile = (): Map<string, string> => {
   try {
     return parseEnvFile(readFileSync(envFilePath(), "utf8"));
   } catch {
     return new Map<string, string>();
   }
-});
+};
+
+const loadEnvFile = Effect.sync(readEnvFile);
 
 /**
  * Config provider that reads the process environment first and falls back to

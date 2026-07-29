@@ -1,7 +1,7 @@
 import { Effect } from "effect";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { envFilePath, parseEnvFile } from "./config";
+import { envFilePath, readEnvFile } from "./config";
 import { ValidationError } from "./errors";
 
 /**
@@ -18,14 +18,6 @@ export const sourceLabel = (source: TokenSource): string =>
     : source === "file"
       ? "~/.config/strix/env"
       : "none";
-
-const readEnvFile = (): Map<string, string> => {
-  try {
-    return parseEnvFile(readFileSync(envFilePath(), "utf8"));
-  } catch {
-    return new Map<string, string>();
-  }
-};
 
 const serialise = (map: ReadonlyMap<string, string>): string =>
   map.size === 0
