@@ -134,12 +134,12 @@ export const formatBrief = (v: Vulnerability): string => {
   out.push(
     "",
     "---",
-    "When the fix is committed, mark it and re-verify:",
+    "When the fix is committed, resolve the finding (marks it fixed AND queues",
+    "Strix's re-verification in one step):",
     "```",
-    `strix status ${v.id} in_progress --note "fixing"`,
-    `strix status ${v.id} fixed --note "<PR link>"`,
-    `strix retest ${v.id}`,
+    `strix resolve ${v.id} --note "<PR link or commit>"`,
     "```",
+    `Working on it first? \`strix status ${v.id} in_progress --note "fixing"\`.`,
   );
   return out.join("\n");
 };

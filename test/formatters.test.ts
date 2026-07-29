@@ -85,8 +85,8 @@ describe("formatBrief", () => {
     expect(out).toContain("## Proof-of-concept script");
     expect(out).toContain("## Suggested diff");
     // the follow-up commands reference the real id
-    expect(out).toContain("strix status vuln-1 fixed");
-    expect(out).toContain("strix retest vuln-1");
+    expect(out).toContain('strix resolve vuln-1 --note "<PR link or commit>"');
+    expect(out).toContain('strix status vuln-1 in_progress --note "fixing"');
   });
 
   test("omits sections with no data", () => {
