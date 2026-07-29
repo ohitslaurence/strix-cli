@@ -1,5 +1,5 @@
 import { Args, Command, Options } from "@effect/cli";
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { Strix } from "../client";
 import * as fmt from "../formatters";
 import { SEVERITIES, STATUSES } from "../types";
@@ -8,6 +8,10 @@ import { choiceOpt, jsonOption, limitOpt, orUndef, render } from "./common";
 const idArg = Args.text({ name: "id" }).pipe(
   Args.withDescription("Vulnerability id (UUID)."),
 );
+
+// Mirrors client.ts's MAX_PAGES (20) x MAX_PAGE (100) — the hard cap on how
+// many findings a single `vulns` call will scan before giving up.
+const MAX_SCANNED = 2000;
 
 const vulns = Command.make(
   "vulns",
@@ -40,7 +44,7 @@ const vulns = Command.make(
   ({ json, status, severity, scan, repo, notRepo, search, limit }) =>
     Effect.gen(function* () {
       const strix = yield* Strix;
-      const data = yield* strix.listVulnerabilities({
+      const result = yield* strix.listVulnerabilities({
         status: orUndef(status),
         severity: orUndef(severity),
         scanId: orUndef(scan),
@@ -51,7 +55,12 @@ const vulns = Command.make(
         sortOrder: "desc",
         limit,
       });
-      yield* render(json, data, () => fmt.formatVulnListCSV(data));
+      yield* render(json, result.items, () => fmt.formatVulnListCSV(result.items));
+      if (result.truncated) {
+        yield* Console.error(
+          `Warning: result truncated after scanning ${MAX_SCANNED} findings; narrow the filter (--status/--severity/--scan) for a complete view.`,
+        );
+      }
     }),
 ).pipe(
   Command.withDescription(
