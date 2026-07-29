@@ -1,27 +1,30 @@
-import { ConfigError, Effect, Redacted } from "effect";
+import { ConfigError, Effect, Redacted, Schedule, Schema } from "effect";
 import { STRIX_BASE_URL, strixApiToken } from "./config";
 import {
   mapHttpError,
   mapNetworkError,
+  NetworkError,
   StrixApiError,
   type StrixCliError,
 } from "./errors";
+import {
+  LooseRecordSchema,
+  OrgSchema,
+  PaginatedSchema,
+  ScanSummarySchema,
+  VulnerabilitySchema,
+  VulnerabilitySummarySchema,
+} from "./schemas";
 import type {
   Org,
   ResolveResult,
   ScanFilter,
-  ScanSummary,
   UpdateSeverityInput,
   UpdateStatusInput,
-  Vulnerability,
+  VulnListResult,
   VulnerabilityFilter,
   VulnerabilitySummary,
 } from "./types";
-
-interface Paginated<A> {
-  items: A[];
-  meta?: { has_next?: boolean };
-}
 
 const DEFAULT_LIMIT = 50;
 const MAX_PAGE = 100;
@@ -60,73 +63,82 @@ export class Strix extends Effect.Service<Strix>()("Strix", {
       Effect.map(strixApiToken, (t) => Redacted.value(t)),
     );
 
-    const request = <A>(
+    const request = <A, I>(
       operation: string,
       method: string,
       path: string,
+      schema: Schema.Schema<A, I>,
       body?: unknown,
     ): Effect.Effect<A, StrixCliError | ConfigError.ConfigError> =>
       getToken.pipe(
         Effect.flatMap((token) =>
-          performRequest<A>(operation, method, path, token, body),
+          performRequest(operation, method, path, token, schema, body),
         ),
       );
 
-    const listVulnerabilities = (filter?: VulnerabilityFilter) =>
+    const listVulnerabilities = (
+      filter?: VulnerabilityFilter,
+    ): Effect.Effect<VulnListResult, StrixCliError | ConfigError.ConfigError> =>
       Effect.gen(function* () {
         const wanted = filter?.limit ?? DEFAULT_LIMIT;
         const scoped =
           (filter?.includeRepos?.length ?? 0) > 0 ||
           (filter?.excludeRepos?.length ?? 0) > 0;
-        // With a repo filter we page through and match client-side; otherwise
-        // one page sized to the request is enough.
+        // One page sized to the request is enough when the request is
+        // unscoped AND fits in a single page (limit <= 100). A repo filter
+        // pages through up to MAX_PAGES since matches can be sparse, and so
+        // does any unscoped request asking for more than MAX_PAGE results.
         const pageSize = scoped ? MAX_PAGE : Math.min(wanted, MAX_PAGE);
         const acc: VulnerabilitySummary[] = [];
+        let truncated = false;
         for (let page = 1; page <= MAX_PAGES; page++) {
-          const res = yield* request<Paginated<VulnerabilitySummary>>(
+          const res = yield* request(
             "listVulnerabilities",
             "GET",
             `/vulnerabilities${vulnQuery(filter, page, pageSize)}`,
+            PaginatedSchema(VulnerabilitySummarySchema),
           );
           for (const v of res.items) {
             if (matchesRepoFilter(v.target, filter?.includeRepos, filter?.excludeRepos))
               acc.push(v);
           }
           if (acc.length >= wanted || !res.meta?.has_next) break;
+          // Reached the last iteration without satisfying the break
+          // condition above: still short of `wanted` with more pages
+          // available — the queue may be larger than what we return.
+          if (page === MAX_PAGES) truncated = true;
         }
-        return acc.slice(0, wanted);
+        return { items: acc.slice(0, wanted), truncated };
       });
 
     const getVulnerability = (id: string) =>
-      request<Vulnerability>("getVulnerability", "GET", `/vulnerabilities/${id}`);
+      request("getVulnerability", "GET", vulnPath(id), VulnerabilitySchema);
 
     const getVulnerabilityHistory = (id: string) =>
-      request<Record<string, unknown>>(
+      request(
         "getVulnerabilityHistory",
         "GET",
-        `/vulnerabilities/${id}/history`,
+        vulnPath(id, "/history"),
+        LooseRecordSchema,
       );
 
     const updateStatus = (id: string, input: UpdateStatusInput) =>
-      request<Vulnerability>(
+      request(
         "updateStatus",
         "PATCH",
-        `/vulnerabilities/${id}`,
+        vulnPath(id),
+        VulnerabilitySchema,
         input.note ? { status: input.status, note: input.note } : { status: input.status },
       );
 
     const updateSeverity = (id: string, input: UpdateSeverityInput) =>
-      request<Vulnerability>("updateSeverity", "PATCH", `/vulnerabilities/${id}`, {
+      request("updateSeverity", "PATCH", vulnPath(id), VulnerabilitySchema, {
         severity: input.severity,
         severity_reason: input.reason,
       });
 
     const retest = (id: string) =>
-      request<Record<string, unknown>>(
-        "retest",
-        "POST",
-        `/vulnerabilities/${id}/retest`,
-      );
+      request("retest", "POST", vulnPath(id, "/retest"), LooseRecordSchema);
 
     // The full clear-out pipeline: mark the finding fixed, then queue a retest
     // so Strix re-verifies it's actually gone before it drops out of the queue.
@@ -152,13 +164,14 @@ export class Strix extends Effect.Service<Strix>()("Strix", {
       );
 
     const listScans = (filter?: ScanFilter) =>
-      request<Paginated<ScanSummary>>(
+      request(
         "listScans",
         "GET",
         `/scans${scanQuery(filter)}`,
+        PaginatedSchema(ScanSummarySchema),
       ).pipe(Effect.map((page) => page.items));
 
-    const whoami = () => request<Org>("whoami", "GET", "/organization");
+    const whoami = () => request("whoami", "GET", "/organization", OrgSchema);
 
     return {
       listVulnerabilities,
@@ -182,18 +195,32 @@ export class Strix extends Effect.Service<Strix>()("Strix", {
 export const verifyApiToken = (
   token: string,
 ): Effect.Effect<Org, StrixCliError> =>
-  performRequest<Org>("verifyApiToken", "GET", "/organization", token);
+  performRequest("verifyApiToken", "GET", "/organization", token, OrgSchema);
 
 // ============================================
 // Module-level helpers (kept out of the service generator for readability)
 // ============================================
 
-/** The single place an HTTP round-trip happens. Maps status → typed error. */
-const performRequest = <A>(
+/** `/vulnerabilities/{id}` (+ optional suffix), with `id` encoded so a
+ *  slash/space/`#` in a finding id can't reshape the request path. */
+const vulnPath = (id: string, suffix = ""): string =>
+  `/vulnerabilities/${encodeURIComponent(id)}${suffix}`;
+
+/**
+ * The single place an HTTP round-trip happens. Maps status → typed error,
+ * decodes the body through the caller's schema, times out after 30s, and
+ * retries transient failures.
+ *
+ * Retries are capped at 2 attempts (exponential backoff from 500ms) and only
+ * fire on transport errors, rate limits, or 5xx — a 4xx never retries, since
+ * retrying a PATCH on a client error (e.g. 400) could duplicate side effects.
+ */
+const performRequest = <A, I>(
   operation: string,
   method: string,
   path: string,
   token: string,
+  schema: Schema.Schema<A, I>,
   body?: unknown,
 ): Effect.Effect<A, StrixCliError> =>
   Effect.tryPromise({
@@ -208,11 +235,27 @@ const performRequest = <A>(
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       }),
     catch: mapNetworkError(operation),
-  }).pipe(Effect.flatMap((res) => parseResponse<A>(operation, res)));
+  }).pipe(
+    Effect.flatMap((res) => parseResponse(operation, res, schema)),
+    Effect.timeoutFail({
+      duration: "30 seconds",
+      onTimeout: () =>
+        new NetworkError({ operation, message: "Request timed out after 30s." }),
+    }),
+    Effect.retry({
+      schedule: Schedule.exponential("500 millis"),
+      times: 2,
+      while: (e) =>
+        e._tag === "NetworkError" ||
+        e._tag === "RateLimitError" ||
+        (e._tag === "StrixApiError" && (e.status ?? 0) >= 500),
+    }),
+  );
 
-const parseResponse = <A>(
+export const parseResponse = <A, I>(
   operation: string,
   res: Response,
+  schema: Schema.Schema<A, I>,
 ): Effect.Effect<A, StrixCliError> =>
   Effect.tryPromise({
     try: () => res.text(),
@@ -222,29 +265,68 @@ const parseResponse = <A>(
       if (!res.ok) {
         return Effect.fail(mapHttpError(operation)(res.status, detailOf(text)));
       }
-      if (text.length === 0) return Effect.succeed({} as A);
-      return Effect.try({
-        try: () => JSON.parse(text) as A,
-        catch: () =>
-          new StrixApiError({
-            operation,
-            message: "Response was not valid JSON.",
-            status: res.status,
-          }),
-      });
+      return decodeBody(operation, res.status, schema, text);
     }),
   );
 
-/** Pull Strix's `ErrorResponse.detail` out of an error body; fall back to raw. */
+/**
+ * Empty bodies decode as `{}` (so `LooseRecordSchema` accepts a bare 204/200
+ * and a schema with required fields correctly fails instead of silently
+ * producing `undefined` fields); non-empty bodies go through `JSON.parse`,
+ * then get validated against `schema`. `onExcessProperty: "preserve"` is
+ * deliberate —
+ * the `--json` mode passes decoded objects straight through, and stripping
+ * unknown fields would silently shrink that documented passthrough contract.
+ */
+const decodeBody = <A, I>(
+  operation: string,
+  status: number,
+  schema: Schema.Schema<A, I>,
+  text: string,
+): Effect.Effect<A, StrixCliError> =>
+  Effect.gen(function* () {
+    const parsed: unknown =
+      text.length === 0
+        ? {}
+        : yield* Effect.try({
+            try: (): unknown => JSON.parse(text),
+            catch: () =>
+              new StrixApiError({
+                operation,
+                message: "Response was not valid JSON.",
+                status,
+              }),
+          });
+    return yield* Schema.decodeUnknown(schema)(parsed, {
+      onExcessProperty: "preserve",
+    }).pipe(
+      Effect.mapError(
+        () =>
+          new StrixApiError({
+            operation,
+            message: "Response did not match the expected shape.",
+            status,
+          }),
+      ),
+    );
+  });
+
+const DetailSchema = Schema.Struct({ detail: Schema.optional(Schema.String) });
+
+/** Pull Strix's `ErrorResponse.detail` out of a JSON error body. Non-JSON or
+ *  shape-mismatched bodies (proxy/WAF pages, HTML) are dropped rather than
+ *  echoed — the caller falls back to `HTTP <status>`. */
 const detailOf = (text: string): string => {
   if (text.length === 0) return "";
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(text) as { detail?: unknown };
-    if (typeof parsed.detail === "string") return parsed.detail;
+    parsed = JSON.parse(text);
   } catch {
-    // not JSON — fall through to the raw text
+    return "";
   }
-  return text.slice(0, 500);
+  const decoded = Schema.decodeUnknownOption(DetailSchema)(parsed);
+  if (decoded._tag === "None" || decoded.value.detail === undefined) return "";
+  return decoded.value.detail.slice(0, 300);
 };
 
 const appendParam = (params: URLSearchParams, key: string, value: unknown) => {
