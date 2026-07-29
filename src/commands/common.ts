@@ -1,5 +1,5 @@
 import { Options } from "@effect/cli";
-import { Console, Effect, Option } from "effect";
+import { Console, Effect, Option, Schema } from "effect";
 import { toJson } from "../formatters";
 
 /**
@@ -31,10 +31,11 @@ export const choiceOpt = <A extends string>(
     Options.optional,
   );
 
-/** An integer option with a default. */
+/** An integer option with a default, constrained to 1..1000. */
 export const limitOpt = (fallback: number) =>
   Options.integer("limit").pipe(
-    Options.withDescription(`Maximum results (default ${fallback}).`),
+    Options.withSchema(Schema.Int.pipe(Schema.between(1, 1000))),
+    Options.withDescription(`Maximum results, 1-1000 (default ${fallback}).`),
     Options.withDefault(fallback),
   );
 

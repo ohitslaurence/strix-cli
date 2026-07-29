@@ -129,6 +129,13 @@ export interface ResolveResult {
   retest_error?: string;
 }
 
+/** Result of a vulnerability listing; `truncated` means the page cap was hit
+ *  before the queue was exhausted — the list may be incomplete. */
+export interface VulnListResult {
+  items: VulnerabilitySummary[];
+  truncated: boolean;
+}
+
 /** Row shape summarised from `GET /scans`. */
 export interface ScanSummary {
   id: string;
