@@ -100,7 +100,7 @@ the text mode (Markdown) is the point; `--json` there returns the raw vuln.
 ## Hard rules
 
 - **No `as any` / `as unknown`.** `tsc --noEmit` must stay clean.
-- **Never commit a secret.** This may be a public repo. The token is read only
+- **Never commit a secret.** This is a public repo. The token is read only
   from the environment / `~/.config/strix/env`. `.env` is gitignored.
 - **Conventional, scoped commits.**
 
