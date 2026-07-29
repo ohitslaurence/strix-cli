@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { envFilePath, parseEnvFile } from "./config";
 import { ValidationError } from "./errors";
@@ -45,10 +45,11 @@ export const saveApiToken = (
   Effect.try({
     try: () => {
       const path = envFilePath();
-      mkdirSync(dirname(path), { recursive: true });
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       const map = readEnvFile();
       map.set("STRIX_API_TOKEN", token);
       writeFileSync(path, serialise(map), { mode: 0o600 });
+      chmodSync(path, 0o600);
       return path;
     },
     catch: (cause) =>
@@ -66,6 +67,7 @@ export const clearApiToken: Effect.Effect<boolean, ValidationError> = Effect.try
       if (!map.has("STRIX_API_TOKEN")) return false;
       map.delete("STRIX_API_TOKEN");
       writeFileSync(envFilePath(), serialise(map), { mode: 0o600 });
+      chmodSync(envFilePath(), 0o600);
       return true;
     },
     catch: (cause) =>
