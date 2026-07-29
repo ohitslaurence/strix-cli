@@ -18,8 +18,10 @@ const scans = Command.make(
       ["whitebox", "blackbox"] as const,
       "Filter by scan type.",
     ),
-    repo: Options.text("repo").pipe(
-      Options.withDescription("Filter by repository id."),
+    repo: Options.text("repository-id").pipe(
+      Options.withDescription(
+        "Filter by repository id (UUID — see your Strix workspace).",
+      ),
       Options.optional,
     ),
     limit: limitOpt(50),
